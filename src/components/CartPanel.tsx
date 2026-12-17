@@ -7,7 +7,6 @@ import {
   Trash2,
   Plus,
   Minus,
-  Percent,
   CheckCircle2,
   AlertTriangle,
   Printer,
@@ -15,6 +14,8 @@ import {
   ArrowRight,
   Loader2,
   XCircle,
+  WifiOff,
+  Lock,
 } from 'lucide-react';
 
 interface CartPanelProps {
@@ -33,6 +34,7 @@ export const CartPanel: React.FC<CartPanelProps> = ({ onPrintReceipt, onOpenRece
     setDiscountType,
     discountValue,
     setDiscountValue,
+    discountAmount,
     grandTotal,
     amountPaid,
     setAmountPaid,
@@ -42,9 +44,18 @@ export const CartPanel: React.FC<CartPanelProps> = ({ onPrintReceipt, onOpenRece
     isCheckingOut,
     checkoutError,
     lastSale,
+    storeSettings,
+    isAdmin,
+    isOnline,
+    user,
   } = useApp();
 
   const [localPaidInput, setLocalPaidInput] = useState<string>(amountPaid > 0 ? String(amountPaid) : '');
+  const [shareHint, setShareHint] = useState<string | null>(null);
+
+  const perms = storeSettings.discountPermissions;
+  const canApplyDiscount = isAdmin || !perms || perms.allowSalespersonDiscounts;
+  const isOfflineBlocked = !isOnline && !!user;
 
   const handlePaidChange = (val: string) => {
     setLocalPaidInput(val);
@@ -202,43 +213,74 @@ export const CartPanel: React.FC<CartPanelProps> = ({ onPrintReceipt, onOpenRece
         </div>
 
         {/* Discount Row */}
-        <div className="flex items-center justify-between gap-2 text-xs">
-          <span className="text-slate-600 font-medium">Discount:</span>
-          <div className="flex items-center gap-2">
-            <input
-              type="number"
-              min="0"
-              max={discountType === 'percentage' ? 100 : subtotal}
-              value={discountValue === 0 ? '' : discountValue}
-              onChange={(e) => {
-                const val = parseFloat(e.target.value);
-                setDiscountValue(isNaN(val) ? 0 : val);
-                if (discountType === 'none') setDiscountType('percentage');
-              }}
-              placeholder="0"
-              className="w-16 px-2 py-1 bg-slate-50 border border-slate-200 rounded-lg text-right font-bold text-xs focus:outline-none focus:ring-1 focus:ring-emerald-500"
-            />
-            <div className="inline-flex rounded-lg border border-slate-200 p-0.5 bg-slate-50 shrink-0">
-              <button
-                type="button"
-                onClick={() => setDiscountType('percentage')}
-                className={`px-2 py-0.5 rounded text-[10px] font-bold ${
-                  discountType === 'percentage' ? 'bg-[#12A84A] text-white' : 'text-slate-600'
-                }`}
-              >
-                %
-              </button>
-              <button
-                type="button"
-                onClick={() => setDiscountType('fixed')}
-                className={`px-2 py-0.5 rounded text-[10px] font-bold ${
-                  discountType === 'fixed' ? 'bg-[#12A84A] text-white' : 'text-slate-600'
-                }`}
-              >
-                ₦
-              </button>
-            </div>
+        <div className="space-y-1">
+          <div className="flex items-center justify-between gap-2 text-xs">
+            <span className="text-slate-600 font-medium">Discount:</span>
+            {canApplyDiscount ? (
+              <div className="flex items-center gap-2">
+                <input
+                  type="number"
+                  min="0"
+                  max={
+                    discountType === 'percentage'
+                      ? !isAdmin && perms
+                        ? perms.maxDiscountPercentage
+                        : 100
+                      : !isAdmin && perms
+                      ? Math.min(subtotal, perms.maxFixedDiscount)
+                      : subtotal
+                  }
+                  value={discountValue === 0 ? '' : discountValue}
+                  onChange={(e) => {
+                    const val = parseFloat(e.target.value);
+                    setDiscountValue(isNaN(val) ? 0 : Math.max(0, val));
+                    if (discountType === 'none') setDiscountType('percentage');
+                  }}
+                  placeholder="0"
+                  className="w-16 px-2 py-1 bg-slate-50 border border-slate-200 rounded-lg text-right font-bold text-xs focus:outline-none focus:ring-1 focus:ring-emerald-500"
+                />
+                <div className="inline-flex rounded-lg border border-slate-200 p-0.5 bg-slate-50 shrink-0">
+                  <button
+                    type="button"
+                    onClick={() => setDiscountType('percentage')}
+                    className={`px-2 py-0.5 rounded text-[10px] font-bold ${
+                      discountType === 'percentage' ? 'bg-[#12A84A] text-white' : 'text-slate-600'
+                    }`}
+                  >
+                    %
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setDiscountType('fixed')}
+                    className={`px-2 py-0.5 rounded text-[10px] font-bold ${
+                      discountType === 'fixed' ? 'bg-[#12A84A] text-white' : 'text-slate-600'
+                    }`}
+                  >
+                    ₦
+                  </button>
+                </div>
+              </div>
+            ) : (
+              <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-slate-400">
+                <Lock className="w-3 h-3" />
+                Discounts disabled by Admin
+              </span>
+            )}
           </div>
+          {canApplyDiscount && (discountAmount > 0 || (!isAdmin && perms)) && (
+            <div className="flex items-center justify-between text-[10px] text-slate-400">
+              <span>
+                {!isAdmin && perms
+                  ? discountType === 'fixed'
+                    ? `Staff limit: max ${formatNaira(perms.maxFixedDiscount)}`
+                    : `Staff limit: max ${perms.maxDiscountPercentage}%`
+                  : ''}
+              </span>
+              {discountAmount > 0 && (
+                <span className="font-bold text-emerald-700">-{formatNaira(discountAmount)}</span>
+              )}
+            </div>
+          )}
         </div>
 
         {/* Grand Total Box (Matching Green Mockup Highlight) */}
@@ -312,6 +354,16 @@ export const CartPanel: React.FC<CartPanelProps> = ({ onPrintReceipt, onOpenRece
           </div>
         )}
 
+        {/* Offline Warning Alert */}
+        {isOfflineBlocked && (
+          <div className="p-2.5 rounded-xl bg-amber-50 text-amber-800 border border-amber-200 text-xs flex items-center gap-2">
+            <WifiOff className="w-4 h-4 shrink-0 text-amber-600" />
+            <span className="text-[11px] leading-tight">
+              You are offline. Reconnect to the internet before completing a sale.
+            </span>
+          </div>
+        )}
+
         {/* Checkout Error Alert */}
         {checkoutError && (
           <div className="p-2.5 rounded-xl bg-red-50 text-red-700 border border-red-200 text-xs flex items-center gap-2">
@@ -320,15 +372,22 @@ export const CartPanel: React.FC<CartPanelProps> = ({ onPrintReceipt, onOpenRece
           </div>
         )}
 
+        {shareHint && (
+          <div className="p-2 rounded-xl bg-blue-50 text-blue-800 border border-blue-200 text-[11px]">
+            {shareHint}
+          </div>
+        )}
+
         {/* Action Buttons: Share Receipt & Print */}
         <div className="grid grid-cols-2 gap-2">
           <button
             type="button"
             onClick={() => {
+              setShareHint(null);
               if (lastSale) {
                 shareReceiptOnWhatsApp(lastSale);
               } else if (cart.length > 0) {
-                alert('Please complete the sale first to generate and share the official receipt.');
+                setShareHint('Complete the sale first to generate and share the official receipt.');
               }
             }}
             disabled={!lastSale && cart.length === 0}
@@ -352,8 +411,11 @@ export const CartPanel: React.FC<CartPanelProps> = ({ onPrintReceipt, onOpenRece
         {/* COMPLETE SALE Button */}
         <button
           type="button"
-          onClick={handleCheckout}
-          disabled={cart.length === 0 || !isPaymentValid || isCheckingOut}
+          onClick={() => {
+            setShareHint(null);
+            handleCheckout();
+          }}
+          disabled={cart.length === 0 || !isPaymentValid || isCheckingOut || isOfflineBlocked}
           className="w-full py-3.5 px-4 rounded-2xl bg-gradient-to-r from-[#12A84A] to-[#0D873A] hover:from-emerald-600 hover:to-emerald-700 active:scale-98 text-white font-extrabold text-sm sm:text-base flex items-center justify-center gap-2 shadow-xl shadow-emerald-800/30 transition-all disabled:opacity-50 disabled:cursor-not-allowed"
         >
           {isCheckingOut ? (

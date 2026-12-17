@@ -140,10 +140,17 @@ export interface InventoryMovement {
   createdAt: string;
 }
 
+export interface DiscountPermissions {
+  allowSalespersonDiscounts: boolean;
+  maxDiscountPercentage: number;
+  maxFixedDiscount: number;
+}
+
 export interface StoreSettings {
   storeName: string;
   storeAddress: string;
   currency: string;
   defaultTheme: string;
   lowStockThreshold: number;
+  discountPermissions?: DiscountPermissions;
 }

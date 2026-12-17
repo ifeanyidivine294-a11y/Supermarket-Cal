@@ -1,12 +1,9 @@
 import React, { useState, useMemo } from 'react';
 import { useApp } from '../context/AppContext';
-import { Product, Sale } from '../types';
+import { Product } from '../types';
 import { formatNaira } from '../utils/format';
 import {
   ShieldCheck,
-  Package,
-  Users,
-  BarChart3,
   Search,
   Plus,
   Edit2,
@@ -17,9 +14,10 @@ import {
   TrendingUp,
   FileSpreadsheet,
   CheckCircle,
-  Eye,
+  UserCheck,
+  UserX,
+  History,
   Sliders,
-  Calendar,
 } from 'lucide-react';
 import { AddProductModal } from './AddProductModal';
 
@@ -27,22 +25,41 @@ interface AdminPortalProps {
   onOpenSettings: () => void;
 }
 
-export const AdminPortal: React.FC<AdminPortalProps> = ({ onOpenSettings }) => {
+export const AdminPortal: React.FC<AdminPortalProps> = () => {
   const {
     products,
     sales,
+    staffUsers,
+    inventoryMovements,
+    toggleStaffActiveStatus,
+    updateProduct,
     deleteProduct,
     resetToSampleInventory,
-    setActivePortal,
     storeSettings,
+    updateStoreSettings,
   } = useApp();
 
   const [activeTab, setActiveTab] = useState<'overview' | 'products' | 'monitoring' | 'staff' | 'reports'>('overview');
   const [productSearch, setProductSearch] = useState('');
-  const [selectedStaffFilter, setSelectedStaffFilter] = useState<string>('All');
+  const [staffSearch, setStaffSearch] = useState('');
+  const [selectedStaffUidFilter, setSelectedStaffUidFilter] = useState<string>('All');
+  const [monitoringProductFilter, setMonitoringProductFilter] = useState<string>('All');
+  const [monitoringDateFilter, setMonitoringDateFilter] = useState<string>('');
   const [selectedProductToEdit, setSelectedProductToEdit] = useState<Product | null>(null);
   const [isAddProductOpen, setIsAddProductOpen] = useState(false);
-  const [deleteConfirmId, setDeleteConfirmId] = useState<string | null>(null);
+
+  // Store & discount config state
+  const [thresholdInput, setThresholdInput] = useState<number>(storeSettings.lowStockThreshold || 10);
+  const [allowDiscounts, setAllowDiscounts] = useState<boolean>(
+    storeSettings.discountPermissions?.allowSalespersonDiscounts ?? true
+  );
+  const [maxPctDiscount, setMaxPctDiscount] = useState<number>(
+    storeSettings.discountPermissions?.maxDiscountPercentage ?? 25
+  );
+  const [maxFixedDiscount, setMaxFixedDiscount] = useState<number>(
+    storeSettings.discountPermissions?.maxFixedDiscount ?? 10000
+  );
+  const [settingsSavedMsg, setSettingsSavedMsg] = useState<string | null>(null);
 
   // Sales time filters
   const [timeFilter, setTimeFilter] = useState<'today' | 'week' | 'month' | 'all'>('all');
@@ -73,6 +90,25 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({ onOpenSettings }) => {
       return true;
     });
   }, [sales, timeFilter]);
+
+  // Monitoring table filters
+  const monitoringFilteredSales = useMemo(() => {
+    return filteredSales.filter((s) => {
+      if (selectedStaffUidFilter !== 'All' && s.salespersonUid !== selectedStaffUidFilter) {
+        return false;
+      }
+      if (monitoringDateFilter && s.createdAt.slice(0, 10) !== monitoringDateFilter) {
+        return false;
+      }
+      if (
+        monitoringProductFilter !== 'All' &&
+        !s.items.some((i) => i.productId === monitoringProductFilter)
+      ) {
+        return false;
+      }
+      return true;
+    });
+  }, [filteredSales, selectedStaffUidFilter, monitoringDateFilter, monitoringProductFilter]);
 
   // Overall calculations
   const totalRevenue = useMemo(() => {
@@ -112,11 +148,11 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({ onOpenSettings }) => {
     > = {};
 
     filteredSales.forEach((s) => {
-      const key = s.salespersonName || 'Unassigned Staff';
+      const key = s.salespersonUid || s.salespersonName || 'Unassigned Staff';
       if (!map[key]) {
         map[key] = {
           uid: s.salespersonUid,
-          name: key,
+          name: s.salespersonName || 'Staff',
           role: s.salespersonRole || 'Cashier',
           transactions: 0,
           totalSales: 0,
@@ -148,7 +184,8 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({ onOpenSettings }) => {
 
   // Export Sales to CSV
   const handleExportCSV = () => {
-    if (sales.length === 0) return alert('No sales transactions to export.');
+    const source = activeTab === 'monitoring' ? monitoringFilteredSales : sales;
+    if (source.length === 0) return;
 
     const headers = [
       'Receipt Number',
@@ -164,7 +201,7 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({ onOpenSettings }) => {
       'Change (NGN)',
     ];
 
-    const rows = sales.map((s) => {
+    const rows = source.map((s) => {
       const itemsSummary = s.items
         .map((i) => `${i.name} (${i.quantity}x @ NGN ${i.unitPrice})`)
         .join('; ');
@@ -193,18 +230,41 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({ onOpenSettings }) => {
     document.body.removeChild(link);
   };
 
+  const handleSaveStoreSettings = async (e: React.FormEvent) => {
+    e.preventDefault();
+    await updateStoreSettings({
+      lowStockThreshold: Number(thresholdInput) || 10,
+      discountPermissions: {
+        allowSalespersonDiscounts: allowDiscounts,
+        maxDiscountPercentage: Math.min(100, Math.max(0, Number(maxPctDiscount) || 0)),
+        maxFixedDiscount: Math.max(0, Number(maxFixedDiscount) || 0),
+      },
+    });
+    setSettingsSavedMsg('Business rules & discount limits saved to Firestore.');
+    setTimeout(() => setSettingsSavedMsg(null), 3500);
+  };
+
   // Filtered products list
-  const filteredProducts = products.filter((p) =>
-    p.name.toLowerCase().includes(productSearch.toLowerCase()) ||
-    p.category.toLowerCase().includes(productSearch.toLowerCase())
+  const filteredProducts = products.filter(
+    (p) =>
+      p.name.toLowerCase().includes(productSearch.toLowerCase()) ||
+      p.category.toLowerCase().includes(productSearch.toLowerCase())
+  );
+
+  // Filtered registered staff list
+  const filteredStaffUsers = staffUsers.filter(
+    (u) =>
+      u.fullName.toLowerCase().includes(staffSearch.toLowerCase()) ||
+      u.email.toLowerCase().includes(staffSearch.toLowerCase()) ||
+      (u.officeRole || '').toLowerCase().includes(staffSearch.toLowerCase())
   );
 
   return (
     <div className="space-y-6">
       {/* Admin Sub-Nav Header */}
-      <div className="bg-white rounded-3xl p-4 sm:p-5 border border-slate-200/90 shadow-sm flex flex-col md:flex-row md:items-center justify-between gap-4">
+      <div className="bg-white rounded-3xl p-4 sm:p-5 border border-slate-200/90 shadow-sm flex flex-col lg:flex-row lg:items-center justify-between gap-4">
         <div className="flex items-center gap-3">
-          <div className="w-10 h-10 rounded-2xl bg-emerald-50 text-[#12A84A] flex items-center justify-center font-bold">
+          <div className="w-10 h-10 rounded-2xl bg-emerald-50 text-[#12A84A] flex items-center justify-center font-bold shrink-0">
             <ShieldCheck className="w-6 h-6" />
           </div>
           <div>
@@ -212,7 +272,7 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({ onOpenSettings }) => {
               Administrator Command Portal
             </h1>
             <p className="text-xs text-slate-500 font-medium">
-              Private Executive Management & Multi-Register Sales Monitoring
+              Private Executive Management · Real-Time Firestore Monitoring
             </p>
           </div>
         </div>
@@ -254,6 +314,17 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({ onOpenSettings }) => {
           </button>
           <button
             type="button"
+            onClick={() => setActiveTab('staff')}
+            className={`px-3.5 py-2 rounded-xl text-xs font-bold transition-all shrink-0 ${
+              activeTab === 'staff'
+                ? 'bg-white text-[#071B3A] shadow-sm'
+                : 'text-slate-600 hover:text-slate-900'
+            }`}
+          >
+            Salespeople ({staffUsers.filter((u) => u.accountType !== 'admin').length})
+          </button>
+          <button
+            type="button"
             onClick={() => setActiveTab('reports')}
             className={`px-3.5 py-2 rounded-xl text-xs font-bold transition-all shrink-0 ${
               activeTab === 'reports'
@@ -261,7 +332,7 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({ onOpenSettings }) => {
                 : 'text-slate-600 hover:text-slate-900'
             }`}
           >
-            Business Reports
+            Reports & Rules
           </button>
         </div>
       </div>
@@ -269,7 +340,6 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({ onOpenSettings }) => {
       {/* 1. OVERVIEW TAB */}
       {activeTab === 'overview' && (
         <div className="space-y-6">
-          {/* Time Filter Buttons */}
           <div className="flex items-center justify-between">
             <h2 className="text-sm font-extrabold text-slate-800">Performance Metrics</h2>
             <div className="inline-flex rounded-xl bg-slate-200/70 p-1 text-xs font-bold">
@@ -288,7 +358,6 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({ onOpenSettings }) => {
             </div>
           </div>
 
-          {/* Key Metric KPI Cards */}
           <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
             <div className="bg-white p-5 rounded-3xl border border-slate-200/90 shadow-sm">
               <div className="text-[11px] font-bold text-slate-400 uppercase tracking-wider mb-1">
@@ -299,7 +368,7 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({ onOpenSettings }) => {
               </div>
               <div className="text-[11px] text-slate-500 mt-1 flex items-center gap-1">
                 <TrendingUp className="w-3.5 h-3.5 text-emerald-500" />
-                <span>From actual sales</span>
+                <span>Verified Firestore sales</span>
               </div>
             </div>
 
@@ -322,23 +391,21 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({ onOpenSettings }) => {
               <div className="text-2xl font-black text-amber-600 font-mono leading-tight">
                 {totalQuantitySold.toLocaleString()}
               </div>
-              <div className="text-[11px] text-slate-500 mt-1">Units deducted from inventory</div>
+              <div className="text-[11px] text-slate-500 mt-1">Units deducted atomically</div>
             </div>
 
             <div className="bg-white p-5 rounded-3xl border border-slate-200/90 shadow-sm">
               <div className="text-[11px] font-bold text-slate-400 uppercase tracking-wider mb-1">
-                Active Staff Registers
+                Registered Staff
               </div>
               <div className="text-2xl font-black text-purple-600 font-mono leading-tight">
-                {staffPerformance.length}
+                {staffUsers.filter((u) => u.active).length || staffPerformance.length}
               </div>
-              <div className="text-[11px] text-slate-500 mt-1">Authorized salespeople</div>
+              <div className="text-[11px] text-slate-500 mt-1">Active personnel accounts</div>
             </div>
           </div>
 
-          {/* Low Stock Alerts & Best Sellers Grid */}
           <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
-            {/* Low Stock Alert */}
             <div className="bg-white rounded-3xl p-5 border border-slate-200/90 shadow-sm">
               <div className="flex items-center justify-between mb-4">
                 <div className="flex items-center gap-2">
@@ -382,7 +449,6 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({ onOpenSettings }) => {
               )}
             </div>
 
-            {/* Best Selling Products */}
             <div className="bg-white rounded-3xl p-5 border border-slate-200/90 shadow-sm">
               <div className="flex items-center justify-between mb-4">
                 <div className="flex items-center gap-2">
@@ -439,12 +505,11 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({ onOpenSettings }) => {
               <button
                 type="button"
                 onClick={() => {
-                  if (confirm('Reset catalogue to the 40 preloaded sample Nigerian supermarket products? Any custom additions will be restored.')) {
+                  if (confirm('Reset catalogue to the 40 preloaded sample Nigerian supermarket products?')) {
                     resetToSampleInventory();
                   }
                 }}
                 className="px-3 py-2 rounded-xl border border-slate-200 hover:bg-slate-50 text-xs font-bold text-slate-700 flex items-center gap-1.5 transition-colors"
-                title="Reset to 40 sample inventory"
               >
                 <RefreshCw className="w-3.5 h-3.5" />
                 <span>Reset to Sample Inventory</span>
@@ -464,7 +529,6 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({ onOpenSettings }) => {
             </div>
           </div>
 
-          {/* Product Table */}
           <div className="bg-white rounded-3xl border border-slate-200/90 shadow-sm overflow-hidden">
             <div className="overflow-x-auto">
               <table className="w-full text-left border-collapse text-xs">
@@ -472,7 +536,7 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({ onOpenSettings }) => {
                   <tr className="bg-slate-50 border-b border-slate-200 text-slate-500 font-bold uppercase tracking-wider text-[10px]">
                     <th className="py-3 px-4">Product</th>
                     <th className="py-3 px-4">Category</th>
-                    <th className="py-3 px-4">Type</th>
+                    <th className="py-3 px-4">Status</th>
                     <th className="py-3 px-4 text-right">Retail Price</th>
                     <th className="py-3 px-4 text-right">Small Biz Price</th>
                     <th className="py-3 px-4 text-center">Stock</th>
@@ -514,13 +578,17 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({ onOpenSettings }) => {
                         </td>
                         <td className="py-3 px-4 font-medium text-slate-600">{p.category}</td>
                         <td className="py-3 px-4">
-                          <span
-                            className={`px-2 py-0.5 rounded-md text-[10px] font-bold uppercase ${
-                              hasSizes ? 'bg-purple-50 text-purple-700' : 'bg-slate-100 text-slate-700'
+                          <button
+                            type="button"
+                            onClick={() => updateProduct(p.productId, { active: !p.active })}
+                            className={`px-2.5 py-0.5 rounded-md text-[10px] font-bold uppercase transition-colors ${
+                              p.active !== false
+                                ? 'bg-emerald-50 text-[#12A84A] hover:bg-emerald-100'
+                                : 'bg-slate-200 text-slate-600 hover:bg-slate-300'
                             }`}
                           >
-                            {p.pricingType}
-                          </span>
+                            {p.active !== false ? 'Active' : 'Unavailable'}
+                          </button>
                         </td>
                         <td className="py-3 px-4 text-right font-bold text-[#12A84A] font-mono">
                           {retailDisplay}
@@ -531,7 +599,7 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({ onOpenSettings }) => {
                         <td className="py-3 px-4 text-center">
                           <span
                             className={`px-2 py-0.5 rounded-full font-bold text-[10px] ${
-                              p.stockQuantity <= 10
+                              p.stockQuantity <= (storeSettings.lowStockThreshold || 10)
                                 ? 'bg-red-100 text-red-700'
                                 : 'bg-emerald-100 text-emerald-800'
                             }`}
@@ -555,7 +623,7 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({ onOpenSettings }) => {
                             <button
                               type="button"
                               onClick={() => {
-                                if (confirm(`Are you sure you want to delete "${p.name}"? Historical sales will remain intact.`)) {
+                                if (confirm(`Are you sure you want to delete "${p.name}"? Historical sales records will remain intact.`)) {
                                   deleteProduct(p.productId);
                                 }
                               }}
@@ -585,29 +653,35 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({ onOpenSettings }) => {
                 Salesperson Performance & Registers
               </h2>
               <p className="text-xs text-slate-500">
-                Detailed real-time monitoring of each staff member's total sales, completed transactions, and item volumes.
+                Click any salesperson row to inspect their individual sales history, or filter by employee, date, or product.
               </p>
             </div>
 
-            <div className="flex items-center gap-2">
-              <button
-                type="button"
-                onClick={handleExportCSV}
-                className="px-3.5 py-2 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-xs font-bold flex items-center gap-1.5 transition-colors shadow-sm"
-              >
-                <Download className="w-3.5 h-3.5" />
-                <span>Export CSV Report</span>
-              </button>
-            </div>
+            <button
+              type="button"
+              onClick={handleExportCSV}
+              className="px-3.5 py-2 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-xs font-bold flex items-center gap-1.5 transition-colors shadow-sm shrink-0"
+            >
+              <Download className="w-3.5 h-3.5" />
+              <span>Export CSV Report</span>
+            </button>
           </div>
 
-          {/* Salesperson Aggregation Table */}
+          {/* Searchable Salesperson Aggregation Table */}
           <div className="bg-white rounded-3xl border border-slate-200/90 shadow-sm overflow-hidden">
             <div className="px-5 py-4 border-b border-slate-100 flex items-center justify-between">
               <h3 className="text-xs font-bold text-slate-900 uppercase tracking-wider">
                 Salesperson Registry Breakdown
               </h3>
-              <span className="text-xs text-slate-400">{staffPerformance.length} Active Staff</span>
+              {selectedStaffUidFilter !== 'All' && (
+                <button
+                  type="button"
+                  onClick={() => setSelectedStaffUidFilter('All')}
+                  className="text-xs font-bold text-[#1769E0] hover:underline"
+                >
+                  Show All Employees
+                </button>
+              )}
             </div>
 
             <div className="overflow-x-auto">
@@ -630,7 +704,19 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({ onOpenSettings }) => {
                     </tr>
                   ) : (
                     staffPerformance.map((st) => (
-                      <tr key={st.name} className="hover:bg-slate-50/70 transition-colors">
+                      <tr
+                        key={st.uid}
+                        onClick={() =>
+                          setSelectedStaffUidFilter(
+                            selectedStaffUidFilter === st.uid ? 'All' : st.uid
+                          )
+                        }
+                        className={`cursor-pointer transition-colors ${
+                          selectedStaffUidFilter === st.uid
+                            ? 'bg-emerald-50/70'
+                            : 'hover:bg-slate-50/70'
+                        }`}
+                      >
                         <td className="py-3.5 px-5 font-bold text-slate-900">{st.name}</td>
                         <td className="py-3.5 px-5 text-slate-600">{st.role}</td>
                         <td className="py-3.5 px-5 text-center font-bold text-slate-800 font-mono">
@@ -650,11 +736,62 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({ onOpenSettings }) => {
             </div>
           </div>
 
+          {/* Filter Controls for Transaction Log */}
+          <div className="bg-white rounded-3xl p-4 border border-slate-200/90 shadow-sm grid grid-cols-1 sm:grid-cols-3 gap-3 text-xs">
+            <div>
+              <label className="block text-[10px] font-bold text-slate-500 uppercase mb-1">
+                Filter by Employee
+              </label>
+              <select
+                value={selectedStaffUidFilter}
+                onChange={(e) => setSelectedStaffUidFilter(e.target.value)}
+                className="w-full px-3 py-2 rounded-xl border border-slate-200 bg-white font-semibold"
+              >
+                <option value="All">All Employees</option>
+                {staffPerformance.map((st) => (
+                  <option key={st.uid} value={st.uid}>
+                    {st.name} ({st.role})
+                  </option>
+                ))}
+              </select>
+            </div>
+
+            <div>
+              <label className="block text-[10px] font-bold text-slate-500 uppercase mb-1">
+                Filter by Product
+              </label>
+              <select
+                value={monitoringProductFilter}
+                onChange={(e) => setMonitoringProductFilter(e.target.value)}
+                className="w-full px-3 py-2 rounded-xl border border-slate-200 bg-white font-semibold"
+              >
+                <option value="All">All Products</option>
+                {products.map((p) => (
+                  <option key={p.productId} value={p.productId}>
+                    {p.name}
+                  </option>
+                ))}
+              </select>
+            </div>
+
+            <div>
+              <label className="block text-[10px] font-bold text-slate-500 uppercase mb-1">
+                Filter by Date
+              </label>
+              <input
+                type="date"
+                value={monitoringDateFilter}
+                onChange={(e) => setMonitoringDateFilter(e.target.value)}
+                className="w-full px-3 py-2 rounded-xl border border-slate-200 bg-white font-semibold"
+              />
+            </div>
+          </div>
+
           {/* Individual Sales Transactions Audit Log */}
           <div className="bg-white rounded-3xl border border-slate-200/90 shadow-sm overflow-hidden">
             <div className="px-5 py-4 border-b border-slate-100 flex items-center justify-between">
               <h3 className="text-xs font-bold text-slate-900 uppercase tracking-wider">
-                Full Financial Transaction Log ({filteredSales.length})
+                Full Financial Transaction Log ({monitoringFilteredSales.length})
               </h3>
             </div>
 
@@ -673,7 +810,7 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({ onOpenSettings }) => {
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-100">
-                  {filteredSales.map((s) => (
+                  {monitoringFilteredSales.map((s) => (
                     <tr key={s.saleId} className="hover:bg-slate-50/70 transition-colors">
                       <td className="py-3 px-4 font-bold text-slate-900 font-mono">
                         {s.receiptNumber}
@@ -714,14 +851,130 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({ onOpenSettings }) => {
         </div>
       )}
 
-      {/* 4. REPORTS TAB */}
+      {/* 4. SALESPERSON MANAGEMENT TAB */}
+      {activeTab === 'staff' && (
+        <div className="space-y-4">
+          <div className="bg-white rounded-3xl p-4 sm:p-5 border border-slate-200/90 shadow-sm flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+            <div>
+              <h2 className="text-base font-extrabold text-[#071B3A]">
+                Registered Salespeople & Access Control
+              </h2>
+              <p className="text-xs text-slate-500">
+                Activate or deactivate employee accounts in real time. Deactivated staff cannot complete POS checkouts.
+              </p>
+            </div>
+
+            <div className="relative w-full sm:w-72">
+              <Search className="absolute left-3.5 top-1/2 -translate-y-1/2 w-4 h-4 text-slate-400" />
+              <input
+                type="text"
+                value={staffSearch}
+                onChange={(e) => setStaffSearch(e.target.value)}
+                placeholder="Search staff by name, email, role..."
+                className="w-full pl-10 pr-4 py-2 rounded-xl border border-slate-200 text-xs font-medium focus:ring-2 focus:ring-[#12A84A] focus:outline-none"
+              />
+            </div>
+          </div>
+
+          <div className="bg-white rounded-3xl border border-slate-200/90 shadow-sm overflow-hidden">
+            <div className="overflow-x-auto">
+              <table className="w-full text-left border-collapse text-xs">
+                <thead>
+                  <tr className="bg-slate-50 border-b border-slate-200 text-slate-500 font-bold uppercase tracking-wider text-[10px]">
+                    <th className="py-3 px-4">Staff Member</th>
+                    <th className="py-3 px-4">Email</th>
+                    <th className="py-3 px-4">Office Role</th>
+                    <th className="py-3 px-4">Status</th>
+                    <th className="py-3 px-4 text-right">Action</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-slate-100">
+                  {filteredStaffUsers.length === 0 ? (
+                    <tr>
+                      <td colSpan={5} className="py-8 text-center text-slate-400">
+                        No registered staff accounts found in Firestore yet.
+                      </td>
+                    </tr>
+                  ) : (
+                    filteredStaffUsers.map((staff) => (
+                      <tr key={staff.uid} className="hover:bg-slate-50/70 transition-colors">
+                        <td className="py-3 px-4">
+                          <div className="flex items-center gap-2.5">
+                            <div className="w-8 h-8 rounded-full bg-slate-100 border border-slate-200 overflow-hidden flex items-center justify-center font-bold text-slate-600 shrink-0">
+                              {staff.photoURL ? (
+                                <img src={staff.photoURL} alt={staff.fullName} className="w-full h-full object-cover" />
+                              ) : (
+                                staff.fullName.charAt(0).toUpperCase()
+                              )}
+                            </div>
+                            <div>
+                              <div className="font-bold text-slate-900">{staff.fullName}</div>
+                              {staff.phone && <div className="text-[10px] text-slate-400">{staff.phone}</div>}
+                            </div>
+                          </div>
+                        </td>
+                        <td className="py-3 px-4 text-slate-600 font-mono text-[11px]">{staff.email}</td>
+                        <td className="py-3 px-4 font-semibold text-slate-700">
+                          {staff.accountType === 'admin' ? 'Owner / Administrator' : staff.officeRole || 'Pending Profile'}
+                        </td>
+                        <td className="py-3 px-4">
+                          <span
+                            className={`px-2.5 py-0.5 rounded-full text-[10px] font-bold ${
+                              staff.active
+                                ? 'bg-emerald-100 text-emerald-800'
+                                : 'bg-red-100 text-red-700'
+                            }`}
+                          >
+                            {staff.active ? 'Active' : 'Deactivated'}
+                          </span>
+                        </td>
+                        <td className="py-3 px-4 text-right">
+                          {staff.accountType === 'admin' ? (
+                            <span className="text-[11px] font-bold text-slate-400">Protected Owner</span>
+                          ) : (
+                            <button
+                              type="button"
+                              onClick={() => toggleStaffActiveStatus(staff.uid, staff.active)}
+                              className={`px-3 py-1.5 rounded-xl font-bold text-[11px] inline-flex items-center gap-1 transition-colors ${
+                                staff.active
+                                  ? 'bg-red-50 hover:bg-red-100 text-red-700'
+                                  : 'bg-emerald-50 hover:bg-emerald-100 text-emerald-700'
+                              }`}
+                            >
+                              {staff.active ? (
+                                <>
+                                  <UserX className="w-3.5 h-3.5" />
+                                  <span>Deactivate</span>
+                                </>
+                              ) : (
+                                <>
+                                  <UserCheck className="w-3.5 h-3.5" />
+                                  <span>Activate</span>
+                                </>
+                              )}
+                            </button>
+                          )}
+                        </td>
+                      </tr>
+                    ))
+                  )}
+                </tbody>
+              </table>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* 5. REPORTS & STORE SETTINGS TAB */}
       {activeTab === 'reports' && (
         <div className="space-y-5">
           <div className="bg-white rounded-3xl p-5 border border-slate-200/90 shadow-sm flex items-center justify-between">
             <div>
-              <h2 className="text-base font-extrabold text-[#071B3A]">Business Financial Reports</h2>
+              <h2 className="text-base font-extrabold text-[#071B3A]">
+                Business Financial Reports & Store Controls
+              </h2>
               <p className="text-xs text-slate-500">
-                Revenue streams, retail vs wholesale breakdown, and exportable financial audit sheets.
+                Revenue streams, inventory movement history, and salesperson discount permissions.
               </p>
             </div>
             <button
@@ -735,7 +988,6 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({ onOpenSettings }) => {
           </div>
 
           <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-            {/* Retail vs Small Business Mode Breakdown */}
             <div className="bg-white p-5 rounded-3xl border border-slate-200/90 shadow-sm">
               <h3 className="text-xs font-bold text-slate-700 uppercase tracking-wider mb-3">
                 Pricing Mode Volume
@@ -793,7 +1045,6 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({ onOpenSettings }) => {
               })()}
             </div>
 
-            {/* Total Discounts Analysis */}
             <div className="bg-white p-5 rounded-3xl border border-slate-200/90 shadow-sm">
               <h3 className="text-xs font-bold text-slate-700 uppercase tracking-wider mb-2">
                 Discounts & Concessions
@@ -812,29 +1063,137 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({ onOpenSettings }) => {
               </div>
             </div>
 
-            {/* Supermarket Location & Fiscal Identity */}
-            <div className="bg-white p-5 rounded-3xl border border-slate-200/90 shadow-sm">
-              <h3 className="text-xs font-bold text-slate-700 uppercase tracking-wider mb-2">
-                Store Operations Profile
-              </h3>
-              <div className="space-y-2 text-xs">
+            {/* Discount & Threshold Settings Form */}
+            <form
+              onSubmit={handleSaveStoreSettings}
+              className="bg-white p-5 rounded-3xl border border-slate-200/90 shadow-sm space-y-3 text-xs"
+            >
+              <div className="flex items-center gap-2">
+                <Sliders className="w-4 h-4 text-[#12A84A]" />
+                <h3 className="text-xs font-bold text-slate-700 uppercase tracking-wider">
+                  Discount & Stock Rules
+                </h3>
+              </div>
+
+              {settingsSavedMsg && (
+                <div className="p-2 rounded-xl bg-emerald-50 text-emerald-700 text-[11px] font-bold">
+                  {settingsSavedMsg}
+                </div>
+              )}
+
+              <label className="flex items-center justify-between gap-2">
+                <span className="font-semibold text-slate-700">Allow Staff Discounts</span>
+                <input
+                  type="checkbox"
+                  checked={allowDiscounts}
+                  onChange={(e) => setAllowDiscounts(e.target.checked)}
+                  className="w-4 h-4 accent-[#12A84A]"
+                />
+              </label>
+
+              <div className="grid grid-cols-2 gap-2">
                 <div>
-                  <span className="text-slate-400 block text-[10px]">Store:</span>
-                  <span className="font-bold text-slate-900">{storeSettings.storeName}</span>
+                  <label className="block text-[10px] font-bold text-slate-500 mb-0.5">
+                    Max % Discount
+                  </label>
+                  <input
+                    type="number"
+                    min="0"
+                    max="100"
+                    value={maxPctDiscount}
+                    onChange={(e) => setMaxPctDiscount(Number(e.target.value))}
+                    className="w-full px-2.5 py-1.5 rounded-lg border border-slate-200 font-bold"
+                  />
                 </div>
                 <div>
-                  <span className="text-slate-400 block text-[10px]">Location:</span>
-                  <span className="font-medium text-slate-700">{storeSettings.storeAddress}</span>
-                </div>
-                <div>
-                  <span className="text-slate-400 block text-[10px]">Standard Currency:</span>
-                  <span className="font-bold text-[#12A84A]">Nigerian Naira ({storeSettings.currency})</span>
-                </div>
-                <div>
-                  <span className="text-slate-400 block text-[10px]">Low Stock Threshold:</span>
-                  <span className="font-bold text-slate-800">{storeSettings.lowStockThreshold} units</span>
+                  <label className="block text-[10px] font-bold text-slate-500 mb-0.5">
+                    Max Fixed (₦)
+                  </label>
+                  <input
+                    type="number"
+                    min="0"
+                    value={maxFixedDiscount}
+                    onChange={(e) => setMaxFixedDiscount(Number(e.target.value))}
+                    className="w-full px-2.5 py-1.5 rounded-lg border border-slate-200 font-bold"
+                  />
                 </div>
               </div>
+
+              <div>
+                <label className="block text-[10px] font-bold text-slate-500 mb-0.5">
+                  Low Stock Alert Threshold (Units)
+                </label>
+                <input
+                  type="number"
+                  min="1"
+                  value={thresholdInput}
+                  onChange={(e) => setThresholdInput(Number(e.target.value))}
+                  className="w-full px-2.5 py-1.5 rounded-lg border border-slate-200 font-bold"
+                />
+              </div>
+
+              <button
+                type="submit"
+                className="w-full py-2 rounded-xl bg-[#071B3A] hover:bg-slate-800 text-white font-bold text-xs transition-colors"
+              >
+                Save Store Rules
+              </button>
+            </form>
+          </div>
+
+          {/* Stock Movements Log */}
+          <div className="bg-white rounded-3xl border border-slate-200/90 shadow-sm overflow-hidden">
+            <div className="px-5 py-4 border-b border-slate-100 flex items-center gap-2">
+              <History className="w-4 h-4 text-[#1769E0]" />
+              <h3 className="text-xs font-bold text-slate-900 uppercase tracking-wider">
+                Recent Stock & Inventory Movements ({inventoryMovements.length})
+              </h3>
+            </div>
+
+            <div className="overflow-x-auto max-h-64">
+              <table className="w-full text-left border-collapse text-xs">
+                <thead>
+                  <tr className="bg-slate-50 border-b border-slate-200 text-slate-500 font-bold uppercase tracking-wider text-[10px]">
+                    <th className="py-2.5 px-4">Date</th>
+                    <th className="py-2.5 px-4">Product ID</th>
+                    <th className="py-2.5 px-4">Type</th>
+                    <th className="py-2.5 px-4 text-right">Qty Changed</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-slate-100">
+                  {inventoryMovements.length === 0 ? (
+                    <tr>
+                      <td colSpan={4} className="py-6 text-center text-slate-400">
+                        No inventory movements logged yet.
+                      </td>
+                    </tr>
+                  ) : (
+                    inventoryMovements.slice(0, 25).map((m) => (
+                      <tr key={m.movementId}>
+                        <td className="py-2.5 px-4 text-slate-500">
+                          {new Date(m.createdAt).toLocaleString('en-NG', {
+                            dateStyle: 'short',
+                            timeStyle: 'short',
+                          })}
+                        </td>
+                        <td className="py-2.5 px-4 font-mono font-semibold text-slate-800">
+                          {products.find((p) => p.productId === m.productId)?.name || m.productId}
+                        </td>
+                        <td className="py-2.5 px-4 uppercase text-[10px] font-bold text-slate-600">
+                          {m.movementType}
+                        </td>
+                        <td
+                          className={`py-2.5 px-4 text-right font-mono font-bold ${
+                            m.quantityChanged < 0 ? 'text-red-600' : 'text-[#12A84A]'
+                          }`}
+                        >
+                          {m.quantityChanged > 0 ? `+${m.quantityChanged}` : m.quantityChanged}
+                        </td>
+                      </tr>
+                    ))
+                  )}
+                </tbody>
+              </table>
             </div>
           </div>
         </div>

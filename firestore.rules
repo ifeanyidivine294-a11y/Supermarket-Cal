@@ -27,14 +27,25 @@ service cloud.firestore {
 
     function isAdmin() {
       return isSignedIn() && (
-        request.auth.token.email == "chukwudebeifeanyi6@gmail.com" ||
+        (request.auth.token.email == "chukwudebeifeanyi6@gmail.com" && request.auth.token.email_verified == true) ||
         exists(/databases/$(database)/documents/admins/$(request.auth.uid))
+      );
+    }
+
+    function isActiveUser() {
+      return isSignedIn() && (
+        isAdmin() ||
+        (
+          exists(/databases/$(database)/documents/users/$(request.auth.uid)) &&
+          get(/databases/$(database)/documents/users/$(request.auth.uid)).data.active == true
+        )
       );
     }
 
     // Admins collection
     match /admins/{adminId} {
-      allow get, list: if isSignedIn();
+      allow get: if isSignedIn() && (request.auth.uid == adminId || isAdmin());
+      allow list: if isAdmin();
       allow create, update, delete: if isAdmin() && isValidId(adminId);
     }
 
@@ -43,10 +54,18 @@ service cloud.firestore {
       allow get: if isSignedIn() && (request.auth.uid == userId || isAdmin());
       allow list: if isAdmin() || (isSignedIn() && resource.data.uid == request.auth.uid);
       allow create: if isSignedIn() && isValidId(userId) && request.auth.uid == userId &&
+        incoming().uid == request.auth.uid &&
+        incoming().active == true &&
         (incoming().accountType == 'salesperson' || (incoming().accountType == 'admin' && isAdmin()));
       allow update: if isSignedIn() && isValidId(userId) && (
         isAdmin() ||
-        (request.auth.uid == userId && incoming().accountType == existing().accountType)
+        (
+          request.auth.uid == userId &&
+          incoming().uid == existing().uid &&
+          incoming().accountType == existing().accountType &&
+          incoming().active == existing().active &&
+          incoming().diff(existing()).affectedKeys().hasOnly(['fullName', 'officeRole', 'phone', 'photoURL', 'displaySettings'])
+        )
       );
       allow delete: if isAdmin() && isValidId(userId);
     }
@@ -57,7 +76,13 @@ service cloud.firestore {
       allow create, delete: if isAdmin() && isValidId(productId);
       allow update: if isSignedIn() && isValidId(productId) && (
         isAdmin() ||
-        incoming().diff(existing()).affectedKeys().hasOnly(['stockQuantity', 'sizes', 'colours', 'updatedAt'])
+        (
+          isActiveUser() &&
+          incoming().diff(existing()).affectedKeys().hasOnly(['stockQuantity', 'sizes', 'colours', 'updatedAt']) &&
+          incoming().stockQuantity is number &&
+          incoming().stockQuantity >= 0 &&
+          incoming().stockQuantity <= existing().stockQuantity
+        )
       );
     }
 
@@ -65,14 +90,19 @@ service cloud.firestore {
     match /sales/{saleId} {
       allow get: if isSignedIn() && (resource.data.salespersonUid == request.auth.uid || isAdmin());
       allow list: if isSignedIn() && (resource.data.salespersonUid == request.auth.uid || isAdmin());
-      allow create: if isSignedIn() && isValidId(saleId) && incoming().salespersonUid == request.auth.uid;
+      allow create: if isActiveUser() && isValidId(saleId) &&
+        incoming().salespersonUid == request.auth.uid &&
+        incoming().subtotal is number && incoming().subtotal >= 0 &&
+        incoming().grandTotal is number && incoming().grandTotal >= 0 &&
+        incoming().amountPaid is number && incoming().amountPaid >= incoming().grandTotal &&
+        incoming().items is list && incoming().items.size() > 0;
       allow update, delete: if false; // Completed sales are immutable
     }
 
     // Inventory Movements collection
     match /inventory_movements/{movementId} {
       allow get, list: if isAdmin();
-      allow create: if isSignedIn() && isValidId(movementId) && incoming().performedBy == request.auth.uid;
+      allow create: if isActiveUser() && isValidId(movementId) && incoming().performedBy == request.auth.uid;
       allow update, delete: if false;
     }
 

@@ -19,16 +19,17 @@ import { ProfileCompletionModal } from './components/ProfileCompletionModal';
 import { ReceiptModal, PrintableReceipt } from './components/ReceiptModal';
 import { DisplaySettingsModal } from './components/DisplaySettingsModal';
 import { QATestRunnerModal } from './components/QATestRunnerModal';
-import { ProductCategory, Product, Sale } from './types';
+import { ProductCategory, Sale } from './types';
 import { formatNaira } from './utils/format';
 import {
-  ShoppingCart,
   Loader2,
   AlertCircle,
   X,
   CheckCircle,
   ShieldCheck,
   ChevronUp,
+  LogOut,
+  ShieldAlert,
 } from 'lucide-react';
 
 const MainLayout: React.FC = () => {
@@ -46,6 +47,7 @@ const MainLayout: React.FC = () => {
     grandTotal,
     lastSale,
     displaySettings,
+    logout,
   } = useApp();
 
   const [searchQuery, setSearchQuery] = useState('');
@@ -55,7 +57,6 @@ const MainLayout: React.FC = () => {
   const [isTestRunnerOpen, setIsTestRunnerOpen] = useState(false);
   const [isReceiptModalOpen, setIsReceiptModalOpen] = useState(false);
   const [activeReceiptSale, setActiveReceiptSale] = useState<Sale | null>(null);
-  const [isAddProductQuickOpen, setIsAddProductQuickOpen] = useState(false);
 
   // If auth is still checking
   if (isAuthLoading) {
@@ -73,13 +74,39 @@ const MainLayout: React.FC = () => {
     return <AuthScreen />;
   }
 
-  // Filter products by category and search
+  // If staff account is deactivated by admin, block POS access
+  if (!isAdmin && profile.active === false) {
+    return (
+      <div className="min-h-screen bg-[#071B3A] text-white flex items-center justify-center p-4">
+        <div className="bg-white text-slate-900 rounded-3xl max-w-md w-full p-7 shadow-2xl border border-slate-200 text-center space-y-4">
+          <div className="w-16 h-16 rounded-2xl bg-red-50 text-red-600 flex items-center justify-center mx-auto border border-red-100">
+            <ShieldAlert className="w-8 h-8" />
+          </div>
+          <h1 className="text-xl font-extrabold text-[#071B3A]">Account Deactivated</h1>
+          <p className="text-sm text-slate-600 leading-relaxed">
+            Your staff account (<span className="font-semibold">{profile.email}</span>) has been disabled by the store administrator. Please contact the Trusted SupermarketCal owner to restore access.
+          </p>
+          <button
+            type="button"
+            onClick={() => logout()}
+            className="w-full py-3 px-4 rounded-xl bg-[#071B3A] hover:bg-slate-800 text-white font-bold text-sm flex items-center justify-center gap-2 transition-colors"
+          >
+            <LogOut className="w-4 h-4" />
+            Sign Out
+          </button>
+        </div>
+      </div>
+    );
+  }
+
+  // Filter active products by category and search for POS
   const filteredProducts = products.filter((p) => {
+    const isActive = p.active !== false;
     const matchesCat = selectedCategory === 'All' || p.category === selectedCategory;
     const matchesSearch =
       p.name.toLowerCase().includes(searchQuery.toLowerCase()) ||
       p.category.toLowerCase().includes(searchQuery.toLowerCase());
-    return matchesCat && matchesSearch;
+    return isActive && matchesCat && matchesSearch;
   });
 
   const handlePrint = () => {
@@ -117,7 +144,7 @@ const MainLayout: React.FC = () => {
         </div>
 
         {/* Center Content Workspace */}
-        <main className="flex-1 p-3 sm:p-5 flex flex-col gap-4 overflow-y-auto">
+        <main className="flex-1 p-3 sm:p-5 pb-24 lg:pb-5 flex flex-col gap-4 overflow-y-auto">
           {/* Sample Inventory Notice Banner */}
           <div className="bg-white/80 backdrop-blur-xs rounded-2xl px-4 py-2 border border-slate-200/80 text-xs text-slate-600 flex items-center justify-between shadow-xs">
             <div className="flex items-center gap-2">
@@ -219,9 +246,24 @@ const MainLayout: React.FC = () => {
             </div>
           )}
 
-          {/* VIEW: 2. Admin Portal */}
-          {activePortal === 'admin' && (
+          {/* VIEW: 2. Admin Portal (strictly guarded) */}
+          {activePortal === 'admin' && isAdmin && (
             <AdminPortal onOpenSettings={() => setIsSettingsOpen(true)} />
+          )}
+
+          {activePortal === 'admin' && !isAdmin && (
+            <div className="bg-white rounded-3xl p-8 border border-red-200 text-center space-y-3">
+              <ShieldAlert className="w-10 h-10 text-red-600 mx-auto" />
+              <h2 className="text-lg font-extrabold text-[#071B3A]">Administrator Access Required</h2>
+              <p className="text-xs text-slate-500">Only the store owner can access the Admin Portal.</p>
+              <button
+                type="button"
+                onClick={() => setActivePortal('sales')}
+                className="px-4 py-2 rounded-xl bg-[#12A84A] text-white text-xs font-bold"
+              >
+                Return to Sales POS
+              </button>
+            </div>
           )}
 
           {/* VIEW: 3. Salesperson History */}

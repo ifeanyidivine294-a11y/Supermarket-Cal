@@ -1,0 +1,482 @@
+﻿TRUSTED SUPERMARKETCAL — COMPLETE FIREBASE BACKEND INTEGRATION
+
+
+Act as an expert Firebase architect, senior full-stack developer, authentication engineer and database security specialist.
+
+
+I want you to integrate my existing Trusted SupermarketCal web application with Firebase.
+
+
+This is an instruction to implement a real, working backend, not to create a demonstration.
+
+
+1. IMPORTANT: REQUEST MY APPROVAL FIRST
+
+
+Before making any Firebase integration changes, inspect my existing application and explain what you intend to connect.
+
+
+Ask me explicitly:
+
+
+"Would you like me to connect Trusted SupermarketCal to Firebase and configure its authentication, database and storage services?"
+
+
+Show me what the integration will involve:
+
+
+1. Firebase Authentication.
+2. Google Sign-In.
+3. Email and password authentication.
+4. Cloud Firestore database.
+5. Firebase Storage.
+6. Firebase Security Rules.
+7. Admin and salesperson permissions.
+8. Session management.
+
+
+Provide an APPROVE CONNECTION and CANCEL option.
+
+
+Do not modify my existing authentication system or replace existing backend configuration before receiving my approval.
+
+
+If I approve, proceed with the integration.
+
+
+If the Firebase project has not been created, guide me through creating one or connecting an existing project.
+
+
+If your environment supports authorised Firebase project connection, initiate that connection and request any required permissions.
+
+
+Do not pretend you have connected Firebase if access or credentials are missing.
+
+
+After approval, implement everything possible without repeatedly asking me to approve ordinary coding changes.
+
+
+Only request further approval when an external account permission, paid service, irreversible action or sensitive configuration requires it.
+
+
+2. FIREBASE SERVICES
+
+
+Use the following Firebase services:
+
+
+- Firebase Authentication.
+- Cloud Firestore.
+- Firebase Storage.
+- Firebase Security Rules.
+- Firebase Hosting where appropriate.
+- Firebase Cloud Functions when secure server-side operations are needed.
+
+
+Use the official Firebase SDK.
+
+
+Keep the project architecture organised and maintainable.
+
+
+Create a central Firebase configuration file.
+
+
+Use environment variables for Firebase configuration where appropriate.
+
+
+Never expose private service-account credentials or Admin SDK keys in frontend code.
+
+
+3. LOGIN AND REGISTRATION
+
+
+I want users to have two ways to access the application.
+
+
+OPTION A: CONTINUE WITH GOOGLE
+
+
+Provide a functional Google login button.
+
+
+When clicked:
+
+
+1. Open Google's authentication process.
+2. Allow the user to select their Google account.
+3. Authenticate using Firebase Authentication.
+4. Retrieve their verified email address and account information.
+5. Check their account permissions.
+6. Redirect them to the appropriate portal.
+
+
+Google authentication must work on phones, tablets and computers.
+
+
+Use appropriate Firebase OAuth configuration.
+
+
+OPTION B: EMAIL AND PASSWORD
+
+
+Allow users to create an account using:
+
+
+- Full name.
+- Email address.
+- Password.
+- Confirm password.
+
+
+Provide a login page for existing accounts with:
+
+
+- Email address.
+- Password.
+- Login button.
+- Forgot password option.
+
+
+Implement:
+
+
+- Password validation.
+- Password confirmation.
+- Secure password handling through Firebase Authentication.
+- Password reset emails.
+- Loading indicators.
+- Clear authentication errors.
+- Successful login feedback.
+- Logout functionality.
+
+
+Never store passwords directly in Firestore.
+
+
+ACCOUNT PROVIDER LINKING
+
+
+Where a user has already registered with Google and later attempts email/password access using the same email, handle account linking safely.
+
+
+Avoid creating unnecessary duplicate accounts.
+
+
+Do not automatically link accounts without verifying ownership.
+
+
+4. TWO-PORTAL ACCOUNT MANAGEMENT
+
+
+Preserve the existing two-portal architecture.
+
+
+ADMIN
+
+
+Authorised administrator email:
+
+
+chukwudebeifeanyi6@gmail.com
+
+
+This account must be assigned administrator permissions securely.
+
+
+When this account logs in successfully, redirect it to the Admin Portal.
+
+
+No other user should become an administrator simply by entering this email or selecting an admin role during registration.
+
+
+Use trusted server-side role assignment, such as Firebase Admin SDK custom claims, and enforce the role through security rules.
+
+
+SALESPEOPLE
+
+
+Every other authenticated account should be treated as a salesperson.
+
+
+On first login, require the following information:
+
+
+- Full name.
+- Email address.
+- Office role.
+- Phone number (optional).
+
+
+Office role examples:
+
+
+- Cashier.
+- Shop Attendant.
+- Sales Representative.
+- Storekeeper.
+- Sales Supervisor.
+- Other.
+
+
+After successful profile completion, redirect the salesperson to the Salesperson Portal.
+
+
+Save the profile in Firestore.
+
+
+On subsequent logins, take the user directly to their assigned portal.
+
+
+The salesperson must never be able to change their account permissions to administrator.
+
+
+The administrator must be able to deactivate a salesperson's account.
+
+
+5. FIRESTORE DATABASE CONNECTION
+
+
+Create and connect the following collections.
+
+
+users
+
+
+Store:
+
+
+- uid
+- fullName
+- email
+- officeRole
+- phone
+- accountType
+- active
+- photoURL
+- displaySettings
+- createdAt
+
+
+products
+
+
+Store:
+
+
+- productId
+- name
+- category
+- imageURL
+- pricingType
+- sizes
+- colours
+- retailPrice
+- smallBusinessPrice
+- stockQuantity
+- active
+- createdAt
+- updatedAt
+
+
+sales
+
+
+Store:
+
+
+- saleId
+- receiptNumber
+- salespersonUid
+- salespersonName
+- salespersonRole
+- items
+- pricingMode
+- subtotal
+- discount
+- grandTotal
+- amountPaid
+- change
+- createdAt
+
+
+inventory_movements
+
+
+Store:
+
+
+- movementId
+- productId
+- quantityChanged
+- movementType
+- referenceSaleId
+- performedBy
+- createdAt
+
+
+settings
+
+
+Store:
+
+
+- storeName
+- storeAddress
+- currency
+- lowStockThreshold
+- discountPermissions
+
+
+Adapt the structure where necessary.
+
+
+All data must persist between visits and devices.
+
+
+6. PRODUCT AND SALES SYNCHRONISATION
+
+
+The administrator must have complete product-management permissions.
+
+
+When the administrator changes a product's:
+
+
+- Name.
+- Photograph.
+- Price.
+- Size.
+- Colour.
+- Stock quantity.
+- Category.
+
+
+The changes must reflect in the salesperson portal through Firestore listeners or an appropriate real-time synchronisation method.
+
+
+Salespeople must only be able to view and sell products.
+
+
+They must not edit or delete products.
+
+
+Every completed sale must be saved with a snapshot of the product name, selected size, colour and actual selling price.
+
+
+Do not let subsequent product edits change historical receipts.
+
+
+7. SECURITY
+
+
+Implement Firebase Security Rules.
+
+
+Ensure that:
+
+
+- Only the administrator can manage products.
+- Only the administrator can change global settings.
+- Salespeople can access active product information.
+- Salespeople can create valid sales transactions through an authorised transaction process.
+- Salespeople cannot edit completed transactions.
+- Salespeople cannot access other employees' private sales records.
+- Only the administrator can view all sales and employee performance.
+- Salespeople can update only their permitted profile information.
+- Salespeople cannot assign themselves administrator permissions.
+
+
+Use server-side validation for sensitive transactions.
+
+
+Use atomic Firestore operations or secure Cloud Functions for inventory deductions and transaction creation.
+
+
+Never rely on frontend-only security.
+
+
+8. IMPORTANT: MY APPROVAL AND CONNECTION WORKFLOW
+
+
+After I approve the Firebase connection, guide me through only the necessary setup steps.
+
+
+If I have an existing Firebase project, use it rather than creating unnecessary additional projects.
+
+
+If the following configurations are missing, tell me exactly how to complete them:
+
+
+1. Create or select a Firebase project.
+2. Register the web application.
+3. Enable Google authentication.
+4. Enable email/password authentication.
+5. Configure authorised domains.
+6. Create the Firestore database.
+7. Enable Firebase Storage.
+8. Configure security rules.
+9. Add the required environment variables.
+
+
+Use my actual Firebase configuration when I provide it.
+
+
+Do not invent project IDs, API keys or credentials.
+
+
+After configuration, connect all services to the application and test them.
+
+
+9. AUTOMATIC VERIFICATION
+
+
+After integration, perform real tests.
+
+
+Test:
+
+
+- Google login.
+- Email registration.
+- Email login.
+- Password reset.
+- Session persistence.
+- Logout.
+- Admin portal redirection.
+- Salesperson portal redirection.
+- First-time salesperson profile completion.
+- Firestore reads and writes.
+- Product updates.
+- Image uploads.
+- Sales recording.
+- Inventory deduction.
+- Admin-only access.
+- Salesperson access restrictions.
+
+
+Fix errors before declaring completion.
+
+
+If any operation requires manual configuration or external approval, identify it clearly.
+
+
+10. FINAL REQUIREMENT
+
+
+I want a fully connected application, not just a Firebase configuration file.
+
+
+After I approve the connection and provide any required account permissions or project configuration, complete the integration and make the application functional.
+
+
+Preserve the existing Trusted SupermarketCal UI design.
+
+
+Do not unnecessarily redesign the login page or the dashboards.
+
+
+Do not remove existing working features.
+
+
+The final result should be a reliable Firebase-powered supermarket management and sales calculator application.

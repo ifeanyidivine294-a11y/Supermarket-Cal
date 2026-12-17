@@ -39,7 +39,6 @@ export const Header: React.FC<HeaderProps> = ({
     pricingMode,
     setPricingMode,
     logout,
-    loginAsDemoUser,
     activePortal,
     setActivePortal,
     isOnline,
@@ -209,8 +208,18 @@ export const Header: React.FC<HeaderProps> = ({
               onClick={() => setIsUserMenuOpen(!isUserMenuOpen)}
               className="flex items-center gap-2.5 pl-2 pr-3 py-1.5 rounded-full bg-[#0F284E] hover:bg-[#153464] border border-slate-700/80 transition-all text-left"
             >
-              <div className="w-8 h-8 rounded-full bg-[#12A84A] flex items-center justify-center text-white font-bold text-xs ring-2 ring-emerald-500/30">
-                {profile?.fullName ? profile.fullName.charAt(0).toUpperCase() : <User className="w-4 h-4" />}
+              <div className="w-8 h-8 rounded-full bg-[#12A84A] flex items-center justify-center text-white font-bold text-xs ring-2 ring-emerald-500/30 overflow-hidden shrink-0">
+                {profile?.photoURL ? (
+                  <img
+                    src={profile.photoURL}
+                    alt={profile.fullName || 'User'}
+                    className="w-full h-full object-cover"
+                  />
+                ) : profile?.fullName ? (
+                  profile.fullName.charAt(0).toUpperCase()
+                ) : (
+                  <User className="w-4 h-4" />
+                )}
               </div>
               <div className="hidden sm:block text-left pr-1">
                 <div className="text-xs font-semibold text-white leading-tight">
@@ -294,35 +303,6 @@ export const Header: React.FC<HeaderProps> = ({
                     <SlidersHorizontal className="w-4 h-4" />
                     My Display Settings
                   </button>
-                </div>
-
-                {/* Role Switcher for instant verification */}
-                <div className="mt-2 pt-2 border-t border-slate-100">
-                  <div className="px-3 py-1 text-[10px] font-semibold text-slate-400 uppercase tracking-wider">
-                    Role Testing Switcher
-                  </div>
-                  <div className="grid grid-cols-2 gap-1.5 mt-1">
-                    <button
-                      type="button"
-                      onClick={() => {
-                        loginAsDemoUser('admin');
-                        setIsUserMenuOpen(false);
-                      }}
-                      className="px-2 py-1.5 bg-slate-100 hover:bg-emerald-100 hover:text-emerald-800 text-slate-700 rounded-lg text-[11px] font-medium transition-colors"
-                    >
-                      Switch to Owner/Admin
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => {
-                        loginAsDemoUser('salesperson');
-                        setIsUserMenuOpen(false);
-                      }}
-                      className="px-2 py-1.5 bg-slate-100 hover:bg-blue-100 hover:text-blue-800 text-slate-700 rounded-lg text-[11px] font-medium transition-colors"
-                    >
-                      Switch to Salesperson
-                    </button>
-                  </div>
                 </div>
 
                 <div className="mt-2 pt-2 border-t border-slate-100">
