@@ -15,6 +15,7 @@ import {
   AlertCircle,
   CheckCircle2,
   User,
+  ExternalLink,
 } from 'lucide-react';
 
 type AuthView = 'choice' | 'email-login' | 'email-register' | 'forgot-password';
@@ -25,8 +26,9 @@ export const AuthScreen: React.FC = () => {
     loginWithEmail,
     registerWithEmail,
     resetPassword,
-    isAuthLoading,
+    isAuthSubmitting,
     authError,
+    authErrorCode,
     clearAuthError,
   } = useApp();
 
@@ -184,9 +186,52 @@ export const AuthScreen: React.FC = () => {
 
           {/* Error & Success Alerts */}
           {displayedError && (
-            <div className="mb-4 p-3 rounded-2xl bg-red-50 border border-red-200 text-red-700 text-xs flex items-start gap-2">
-              <AlertCircle className="w-4 h-4 shrink-0 mt-0.5 text-red-600" />
-              <span className="leading-relaxed font-medium">{displayedError}</span>
+            <div className="mb-4 p-3.5 rounded-2xl bg-red-50 border border-red-200 text-red-700 text-xs space-y-2.5">
+              <div className="flex items-start gap-2">
+                <AlertCircle className="w-4 h-4 shrink-0 mt-0.5 text-red-600" />
+                <span className="leading-relaxed font-medium">{displayedError}</span>
+              </div>
+
+              {(authErrorCode === 'auth/internal-error' ||
+                authErrorCode === 'auth/web-storage-unsupported' ||
+                authErrorCode === 'auth/popup-blocked') && (
+                <div className="pl-6 flex flex-wrap items-center gap-2">
+                  {typeof window !== 'undefined' && (
+                    <a
+                      href={window.location.href}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-white border border-red-200 text-[#071B3A] font-bold text-[11px] hover:bg-slate-50 shadow-xs"
+                    >
+                      <ExternalLink className="w-3 h-3 text-[#12A84A]" />
+                      Open App in New Tab
+                    </a>
+                  )}
+                  {view === 'choice' && (
+                    <button
+                      type="button"
+                      onClick={() => switchView('email-login')}
+                      className="inline-flex items-center gap-1 px-3 py-1.5 rounded-xl bg-[#071B3A] text-white font-bold text-[11px] hover:bg-[#0E2B57]"
+                    >
+                      Use Email Login
+                    </button>
+                  )}
+                </div>
+              )}
+
+              {authErrorCode === 'auth/operation-not-allowed' && (
+                <div className="pl-6">
+                  <a
+                    href="https://console.firebase.google.com/project/zany-apricot-5n96h/authentication/providers"
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-white border border-red-200 text-[#1769E0] font-bold text-[11px] hover:bg-slate-50 shadow-xs"
+                  >
+                    <ExternalLink className="w-3 h-3" />
+                    Enable Email/Password in Firebase Console
+                  </a>
+                </div>
+              )}
             </div>
           )}
 
@@ -204,7 +249,7 @@ export const AuthScreen: React.FC = () => {
               <button
                 type="button"
                 onClick={loginWithGoogle}
-                disabled={isAuthLoading}
+                disabled={isAuthSubmitting}
                 className="w-full py-3.5 px-4 rounded-2xl bg-white hover:bg-slate-50 active:scale-[0.99] border border-slate-200 text-[#15243A] font-bold text-sm flex items-center justify-between shadow-sm transition-all disabled:opacity-60"
               >
                 <div className="flex items-center gap-3">
@@ -227,10 +272,10 @@ export const AuthScreen: React.FC = () => {
                     />
                   </svg>
                   <span className="border-l border-slate-200 pl-3">
-                    {isAuthLoading ? 'Connecting...' : 'Continue with Google'}
+                    {isAuthSubmitting ? 'Connecting to Google...' : 'Continue with Google'}
                   </span>
                 </div>
-                {isAuthLoading ? (
+                {isAuthSubmitting ? (
                   <Loader2 className="w-4 h-4 animate-spin text-slate-400" />
                 ) : (
                   <ChevronRight className="w-4 h-4 text-slate-500" />

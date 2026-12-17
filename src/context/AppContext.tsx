@@ -3,7 +3,9 @@ import {
   auth,
   db,
   googleProvider,
+  browserPopupRedirectResolver,
   signInWithPopup,
+  getRedirectResult,
   fbSignOut,
   onAuthStateChanged,
   FirebaseUser,
@@ -54,7 +56,9 @@ interface AppContextType {
   profile: UserProfile | null;
   isAdmin: boolean;
   isAuthLoading: boolean;
+  isAuthSubmitting: boolean;
   authError: string | null;
+  authErrorCode: string | null;
   clearAuthError: () => void;
   needsProfileCompletion: boolean;
   activePortal: 'sales' | 'admin' | 'settings' | 'history' | 'backup';
@@ -160,12 +164,20 @@ function formatFirebaseAuthError(err: any): string {
       return 'Please enter a valid email address.';
     case 'auth/popup-closed-by-user':
       return 'Google Sign-In was closed before finishing. Please try again.';
+    case 'auth/cancelled-popup-request':
+      return 'Another sign-in popup was already open. Please try again.';
     case 'auth/popup-blocked':
-      return 'Your browser blocked the sign-in popup. Please allow popups for this site and try again.';
+      return 'Your browser blocked the sign-in popup. Allow popups or open the app in a new tab to sign in.';
+    case 'auth/unauthorized-domain':
+      return 'This domain is not authorized for Google Sign-In in Firebase Console -> Authentication -> Settings -> Authorized domains.';
+    case 'auth/web-storage-unsupported':
+      return 'Third-party storage/cookies are disabled in this browser view. Please enable cookies or open the app in a new tab.';
+    case 'auth/internal-error':
+      return 'Google Sign-In could not initialize in this browser view (often caused by blocked third-party cookies, an adblocker on apis.google.com, or an embedded preview iframe). Try opening the app in a new tab or enabling cookies.';
     case 'auth/account-exists-with-different-credential':
       return 'This email is already linked with another sign-in method (such as Google). Please sign in using your original provider.';
     case 'auth/operation-not-allowed':
-      return 'Email/Password sign-in is not yet enabled in Firebase Console -> Authentication -> Sign-in method.';
+      return 'Email/Password sign-in is currently turned off in Firebase Console (Authentication -> Sign-in method -> Email/Password).';
     case 'auth/too-many-requests':
       return 'Too many failed attempts. Please wait a few minutes or reset your password.';
     case 'auth/network-request-failed':
@@ -179,7 +191,9 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   const [user, setUser] = useState<FirebaseUser | null>(null);
   const [profile, setProfile] = useState<UserProfile | null>(null);
   const [isAuthLoading, setIsAuthLoading] = useState<boolean>(true);
+  const [isAuthSubmitting, setIsAuthSubmitting] = useState<boolean>(false);
   const [authError, setAuthError] = useState<string | null>(null);
+  const [authErrorCode, setAuthErrorCode] = useState<string | null>(null);
   const [demoRole, setDemoRole] = useState<'admin' | 'salesperson' | null>(null);
 
   const [activePortal, setActivePortal] = useState<'sales' | 'admin' | 'settings' | 'history' | 'backup'>('sales');
@@ -208,7 +222,10 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   const [displaySettings, setDisplaySettings] = useState<DisplaySettings>(DEFAULT_DISPLAY_SETTINGS);
   const [isOnline, setIsOnline] = useState<boolean>(navigator.onLine);
 
-  const clearAuthError = () => setAuthError(null);
+  const clearAuthError = () => {
+    setAuthError(null);
+    setAuthErrorCode(null);
+  };
 
   // Monitor online status
   useEffect(() => {
@@ -222,10 +239,14 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     };
   }, []);
 
-  // Check backend connection on boot
+  // Check backend connection & redirect result on boot
   useEffect(() => {
     testConnection();
+    getRedirectResult(auth).catch(() => null);
   }, []);
+
+  const demoRoleRef = useRef(demoRole);
+  demoRoleRef.current = demoRole;
 
   // Listen to Auth state
   useEffect(() => {
@@ -234,14 +255,14 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       if (currentUser) {
         setDemoRole(null);
         await loadOrCreateUserProfile(currentUser);
-      } else if (!demoRole) {
+      } else if (!demoRoleRef.current) {
         setProfile(null);
         initialPortalSetRef.current = null;
         setIsAuthLoading(false);
       }
     });
     return () => unsubscribe();
-  }, [demoRole]);
+  }, []);
 
   // Load or initialize user profile in Firestore
   const loadOrCreateUserProfile = async (fbUser: FirebaseUser, explicitFullName?: string) => {
@@ -368,21 +389,23 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   };
 
   const loginWithGoogle = async () => {
-    setAuthError(null);
+    clearAuthError();
+    setIsAuthSubmitting(true);
     try {
-      setIsAuthLoading(true);
-      await signInWithPopup(auth, googleProvider);
+      await signInWithPopup(auth, googleProvider, browserPopupRedirectResolver);
     } catch (err: any) {
       console.error('Google Login error:', err);
+      setAuthErrorCode(err?.code || null);
       setAuthError(formatFirebaseAuthError(err));
-      setIsAuthLoading(false);
+    } finally {
+      setIsAuthSubmitting(false);
     }
   };
 
   const loginWithEmail = async (email: string, password: string) => {
-    setAuthError(null);
+    clearAuthError();
+    setIsAuthSubmitting(true);
     try {
-      setIsAuthLoading(true);
       await signInWithEmailAndPassword(auth, email.trim(), password);
     } catch (err: any) {
       console.error('Email Login error:', err);
@@ -390,24 +413,26 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         try {
           const methods = await fetchSignInMethodsForEmail(auth, email.trim());
           if (methods.includes('google.com') && !methods.includes('password')) {
+            setAuthErrorCode('auth/account-exists-with-different-credential');
             setAuthError('This email is registered with Google Sign-In. Please click "Continue with Google" to access your account.');
-            setIsAuthLoading(false);
             return;
           }
         } catch {
           // Email enumeration protection may block fetchSignInMethodsForEmail
         }
       }
+      setAuthErrorCode(err?.code || null);
       setAuthError(formatFirebaseAuthError(err));
-      setIsAuthLoading(false);
       throw err;
+    } finally {
+      setIsAuthSubmitting(false);
     }
   };
 
   const registerWithEmail = async (fullName: string, email: string, password: string) => {
-    setAuthError(null);
+    clearAuthError();
+    setIsAuthSubmitting(true);
     try {
-      setIsAuthLoading(true);
       const cred = await createUserWithEmailAndPassword(auth, email.trim(), password);
       if (cred.user) {
         await updateProfile(cred.user, { displayName: fullName.trim() });
@@ -415,19 +440,22 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       }
     } catch (err: any) {
       console.error('Registration error:', err);
+      setAuthErrorCode(err?.code || null);
       setAuthError(formatFirebaseAuthError(err));
-      setIsAuthLoading(false);
       throw err;
+    } finally {
+      setIsAuthSubmitting(false);
     }
   };
 
   const resetPassword = async (email: string) => {
-    setAuthError(null);
+    clearAuthError();
     try {
       await sendPasswordResetEmail(auth, email.trim());
     } catch (err: any) {
       console.error('Password reset error:', err);
       const msg = formatFirebaseAuthError(err);
+      setAuthErrorCode(err?.code || null);
       setAuthError(msg);
       throw new Error(msg);
     }
@@ -440,7 +468,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     setUser(null);
     setProfile(null);
     setDemoRole(null);
-    setAuthError(null);
+    clearAuthError();
     initialPortalSetRef.current = null;
     setActivePortal('sales');
   };
@@ -1129,7 +1157,9 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         profile,
         isAdmin,
         isAuthLoading,
+        isAuthSubmitting,
         authError,
+        authErrorCode,
         clearAuthError,
         needsProfileCompletion,
         activePortal,
